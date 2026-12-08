@@ -1,5 +1,7 @@
 # chibi-chess
 
+**Играть: https://xclol-xc.github.io/chibi-chess/**
+
 3D-шахматы с чибиками на Three.js. Без сборки: обычные ES-модули и import map.
 
 ## Запуск локально
