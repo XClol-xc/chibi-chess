@@ -1,0 +1,13 @@
+# зависимости и мусор
+node_modules/
+__pycache__/
+*.pyc
+
+# логи и кэш
+*.log
+.DS_Store
+Thumbs.db
+
+# редакторы
+.vscode/
+.idea/
