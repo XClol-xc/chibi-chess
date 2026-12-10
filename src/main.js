@@ -587,11 +587,19 @@ function showRoom() {
 
   if (room.kind === 'host') {
     const waiting = room.mode === 'pvp' && !room.guestSide;
+    const note =
+      room.mode !== 'pvp'
+        ? 'Комната создана'
+        : waiting
+        ? 'Ждём второго игрока…'
+        : room.guestOnline === false
+        ? 'Соперник отключился — партия ждёт его'
+        : 'Соперник подключился';
     netInfo.innerHTML = `
       <div class="netlabel">Ссылка для друга</div>
       <input id="roomLink" readonly value="${roomUrl(room.code)}" />
       <button id="roomCopy">Скопировать</button>
-      <div class="nethint">${waiting ? 'Ждём второго игрока…' : room.guestSide ? 'Соперник подключился' : 'Комната создана'}</div>`;
+      <div class="nethint">${note}</div>`;
     const copy = document.getElementById('roomCopy');
     if (copy) copy.addEventListener('click', copyRoomLink);
   } else if (room.kind === 'guest') {
@@ -641,7 +649,7 @@ async function createRoom(opts = {}) {
     return;
   }
 
-  room = { code, kind: 'host', mode, side: playerSide, guestSide: null, guestId: null };
+  room = { code, kind: 'host', mode, side: playerSide, guestSide: null, guestId: null, guestOnline: false };
   game.setNet({ kind: 'host', mode });
   game.setOnState((state) => {
     if (!transport) return;
@@ -682,6 +690,11 @@ function onRoomMessage(msg) {
       if (room.guestId === msg.id && room.guestSide) {
         role = 'player';
         side = room.guestSide;
+      } else if (room.guestSide && !room.guestOnline) {
+        // прежний гость не вернулся — отдаём его место тому, кто пришёл
+        role = 'player';
+        side = room.guestSide;
+        room.guestId = msg.id;
       } else if (!room.guestSide) {
         role = 'player';
         side = otherSide(playerSide);
@@ -689,7 +702,10 @@ function onRoomMessage(msg) {
         room.guestId = msg.id;
       }
     }
-    if (role === 'player') room.guestSeenAt = Date.now();
+    if (role === 'player') {
+      room.guestSeenAt = Date.now();
+      room.guestOnline = true;
+    }
     transport.sendTo(msg.id, { t: 'role', role, side });
     game.emitState();
     showRoom();
@@ -713,12 +729,10 @@ function onRoomMessage(msg) {
 
   if (msg.t === 'bye') {
     if (msg.id !== room.guestId) return;
-    // прощание могло прилететь уже после повторного входа — не выкидываем
+    // прощание могло прилететь уже после повторного входа — не трогаем
     if (Date.now() - (room.guestSeenAt || 0) < 4000) return;
-    room.guestSide = null;
-    room.guestId = null;
-    game.setNet({ kind: 'host', mode: room.mode });
-    game.reset();
+    // партию НЕ сбрасываем: гость может вернуться и доиграть
+    room.guestOnline = false;
     showRoom();
   }
 }
