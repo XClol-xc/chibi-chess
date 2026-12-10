@@ -1,7 +1,8 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 import { createChibi } from './chibi.js';
 import { createGame } from './game.js';
 import { openRoom, makeRoomCode, makeClientId } from './net.js';
+import { initMenu } from './ui.js';
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -270,8 +271,16 @@ const HOP_H = 0.55; // высота прыжка в мировых единиц�
 const S = 1.16;
 const MOVE_W = START_Z - MEET_Z;
 
+const wasReload = (() => {
+  try {
+    return performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  } catch {
+    return false;
+  }
+})();
+
 let introTime = 0;
-let introOn = true;
+let introOn = !wasReload;
 
 // кинематографичная камера на время приветствия: сбоку, на уровне глаз
 const INTRO_CAM_POS = new THREE.Vector3(11.5, 1.95, 1.2);
@@ -410,6 +419,9 @@ function updateIntro(dt) {
   rival.setHand(new THREE.Vector3(0.09, localY, localZ - 0.03), w);
 }
 
+// перезагрузка — сразу сажаем чибиков на места, без повторного приветствия
+if (!introOn) resetIntroPose();
+
 // ---------- интерфейс ----------
 const bodyInput = document.getElementById('body');
 const outlineInput = document.getElementById('outline');
@@ -441,10 +453,74 @@ document.getElementById('reset').addEventListener('click', () => {
 });
 
 // ---------- сеть: комнаты ----------
-const myId = makeClientId();
+// id клиента живёт в sessionStorage: переживает F5, но у каждой вкладки свой.
+// Иначе две вкладки в одном браузере дерутся за одно подключение к брокеру.
+function loadClientId() {
+  try {
+    const saved = sessionStorage.getItem('cc.cid.v1');
+    if (saved) return saved;
+  } catch {}
+  const id = makeClientId();
+  try {
+    sessionStorage.setItem('cc.cid.v1', id);
+  } catch {}
+  return id;
+}
+
+const myId = loadClientId();
 let transport = null;
 let room = null; // { code, kind: 'host'|'guest'|'spectator', mode, side, guestSide, guestId }
 let joinTimer = null;
+
+// ---------- сохранение партии ----------
+// Хост пишет последнее состояние в localStorage: после вылета страница
+// поднимает ту же комнату и доигрывает с того же хода.
+const SESSION_HOST = 'cc.session.host.v1';
+const SESSION_GUEST = 'cc.session.guest.v1';
+const LOCK_KEY = 'cc.hostlock.v1';
+const SESSION_TTL = 12 * 3600 * 1000; // полсуток
+let lockTimer = null;
+
+function readSession(key) {
+  try {
+    const s = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!s || !s.code) return null;
+    if (Date.now() - (s.ts || 0) > SESSION_TTL) return null;
+    return s;
+  } catch {
+    return null;
+  }
+}
+
+function writeSession(key, data) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ ...data, ts: Date.now() }));
+  } catch {}
+}
+
+function clearSessions() {
+  try {
+    localStorage.removeItem(SESSION_HOST);
+    localStorage.removeItem(SESSION_GUEST);
+    localStorage.removeItem(LOCK_KEY);
+  } catch {}
+}
+
+// метка «в этом браузере комнату уже держит другая вкладка»
+function lockBeat() {
+  try {
+    localStorage.setItem(LOCK_KEY, JSON.stringify({ cid: myId, ts: Date.now() }));
+  } catch {}
+}
+
+function lockHeldByOther() {
+  try {
+    const l = JSON.parse(localStorage.getItem(LOCK_KEY) || 'null');
+    return !!(l && l.cid !== myId && Date.now() - l.ts < 15000);
+  } catch {
+    return false;
+  }
+}
 
 const netInfo = document.getElementById('netInfo');
 const netCreateBtn = document.getElementById('netCreate');
@@ -460,8 +536,16 @@ function otherSide(s) {
 }
 
 function netStatus(state) {
-  if (state === 'reconnect') netInfo.classList.add('stale');
-  else netInfo.classList.remove('stale');
+  if (state === 'reconnect') {
+    netInfo.classList.add('stale');
+    // связь упала и вернулась: заново представляемся, иначе хост забудет гостя
+    if (transport && room) {
+      if (room.kind === 'host') game.emitState();
+      else transport.publishIn({ t: 'join', id: myId, from: myId });
+    }
+  } else {
+    netInfo.classList.remove('stale');
+  }
 }
 
 function copyRoomLink() {
@@ -531,11 +615,17 @@ function hostSendMove(mv) {
   transport.publishIn({ t: 'move', id: myId, from: myId, ...mv });
 }
 
-async function createRoom() {
+async function createRoom(opts = {}) {
   if (room) return;
-  const code = makeRoomCode();
-  const mode = netModeSel.value;
-  netInfo.textContent = 'Создаю комнату…';
+  const code = opts.code || makeRoomCode();
+  const mode = opts.mode || netModeSel.value;
+  if (opts.side === 'w' || opts.side === 'b') applySideView(opts.side);
+  // при возврате в партию не гоняем приветствие заново
+  if (opts.resumed) {
+    introOn = false;
+    resetIntroPose();
+  }
+  netInfo.textContent = opts.state ? 'Возвращаюсь в комнату…' : 'Создаю комнату…';
   try {
     transport = await openRoom({
       code,
@@ -561,9 +651,23 @@ async function createRoom() {
       [otherSide(playerSide)]: mode === 'bot' ? 'bot' : room.guestSide ? 'guest' : 'open',
     };
     transport.publishState(state);
+    lockBeat();
+    writeSession(SESSION_HOST, { code, mode, side: playerSide, state });
   });
-  game.reset();
+
+  if (opts.state) game.restoreState(opts.state);
+  else game.reset();
+
+  lockBeat();
+  clearInterval(lockTimer);
+  lockTimer = setInterval(() => {
+    if (room && room.kind === 'host') lockBeat();
+  }, 10000);
+
   showRoom();
+  // после перезагрузки спрашиваем «кто тут» — гости заново представятся
+  if (opts.resumed) transport.publishIn({ t: 'who', id: myId, from: myId });
+  if (opts.state) netInfo.insertAdjacentHTML('beforeend', '<div class="nethint">Партия восстановлена</div>');
 }
 
 function onRoomMessage(msg) {
@@ -571,14 +675,21 @@ function onRoomMessage(msg) {
   if (msg.from === myId) return;
 
   if (msg.t === 'join') {
+    // гость мог перезагрузить страницу: id тот же, место за ним сохраняем
     let role = 'spectator';
     let side = null;
-    if (room.mode === 'pvp' && !room.guestSide) {
-      role = 'player';
-      side = otherSide(playerSide);
-      room.guestSide = side;
-      room.guestId = msg.id;
+    if (room.mode === 'pvp') {
+      if (room.guestId === msg.id && room.guestSide) {
+        role = 'player';
+        side = room.guestSide;
+      } else if (!room.guestSide) {
+        role = 'player';
+        side = otherSide(playerSide);
+        room.guestSide = side;
+        room.guestId = msg.id;
+      }
     }
+    if (role === 'player') room.guestSeenAt = Date.now();
     transport.sendTo(msg.id, { t: 'role', role, side });
     game.emitState();
     showRoom();
@@ -587,6 +698,7 @@ function onRoomMessage(msg) {
 
   if (msg.t === 'move') {
     if (msg.id !== room.guestId) return;
+    room.guestSeenAt = Date.now();
     if (game.chess.turn() !== room.guestSide) return;
     game.applyRemoteMove({ from: msg.from, to: msg.to, promotion: msg.promotion });
     return;
@@ -601,6 +713,8 @@ function onRoomMessage(msg) {
 
   if (msg.t === 'bye') {
     if (msg.id !== room.guestId) return;
+    // прощание могло прилететь уже после повторного входа — не выкидываем
+    if (Date.now() - (room.guestSeenAt || 0) < 4000) return;
     room.guestSide = null;
     room.guestId = null;
     game.setNet({ kind: 'host', mode: room.mode });
@@ -643,6 +757,12 @@ async function joinRoom(code) {
 function onRole(msg) {
   if (!room || !msg) return;
 
+  // хост перезагрузился и спрашивает, кто в комнате — представляемся заново
+  if (msg.t === 'who') {
+    if (transport) transport.publishIn({ t: 'join', id: myId, from: myId });
+    return;
+  }
+
   if (msg.t === 'bye') {
     if (room.hostId ? msg.id !== room.hostId : msg.role !== 'host') return;
     room.hostGone = true;
@@ -656,11 +776,14 @@ function onRole(msg) {
   if (msg.role === 'player') {
     room.kind = 'guest';
     room.side = msg.side;
+    room.hostGone = false;
     game.setNet({ kind: 'guest', side: msg.side, sendMove: hostSendMove });
     applySideView(msg.side);
+    writeSession(SESSION_GUEST, { code: room.code, side: msg.side });
   } else {
     room.kind = 'spectator';
     game.setNet({ kind: 'spectator' });
+    writeSession(SESSION_GUEST, { code: room.code, spectator: true });
   }
   showRoom();
 }
@@ -675,10 +798,11 @@ function onHostState(state) {
     const side = otherSide(state.hostSide);
     if (side !== room.side) {
       room.side = side;
-      game.setNet({ kind: 'guest', side, sendMove: hostSendMove });
       applySideView(side);
-      showRoom();
     }
+    // возвращаем право хода: после обрыва связи оно могло слететь
+    game.setNet({ kind: 'guest', side, sendMove: hostSendMove });
+    showRoom();
   }
   game.applyRemoteState(state);
 }
@@ -701,6 +825,8 @@ function leaveRoom() {
   }
   transport = null;
   room = null;
+  clearInterval(lockTimer);
+  clearSessions();
   player.setHeadOnly(false);
   game.setOnState(null);
   game.setNet({ kind: 'solo', mode: 'bot' });
@@ -711,32 +837,34 @@ function leaveRoom() {
   history.replaceState(null, '', location.pathname);
 }
 
-netCreateBtn.addEventListener('click', createRoom);
+netCreateBtn.addEventListener('click', () => createRoom());
 netLeaveBtn.addEventListener('click', leaveRoom);
 
 const roomParam = new URLSearchParams(location.search).get('room');
-if (roomParam) joinRoom(roomParam);
+const hostSession = readSession(SESSION_HOST);
+const guestSession = readSession(SESSION_GUEST);
 
-// ---------- скрыть/показать меню ----------
-const uiPanel = document.getElementById('ui');
-const uiShowBtn = document.getElementById('uiShow');
-
-document.getElementById('uiHide').addEventListener('click', () => {
-  uiPanel.classList.add('hidden');
-  uiShowBtn.style.display = 'flex';
-});
-
-uiShowBtn.addEventListener('click', () => {
-  uiPanel.classList.remove('hidden');
-  uiShowBtn.style.display = 'none';
-});
-
-// на телефоне меню сразу убираем, иначе оно закрывает доску.
-// если пришли по ссылке на комнату — оставляем, чтобы было видно свою роль
-if (window.innerWidth <= 640 && !new URLSearchParams(location.search).get('room')) {
-  uiPanel.classList.add('hidden');
-  uiShowBtn.style.display = 'flex';
+// вернуться в прежнюю партию: хост поднимает свою комнату, гость заходит заново
+async function resumeHost(sess) {
+  await createRoom({
+    code: sess.code,
+    mode: sess.mode || 'pvp',
+    side: sess.side,
+    state: sess.state,
+    resumed: true,
+  });
 }
+
+if (roomParam) {
+  joinRoom(roomParam);
+} else if (hostSession && !lockHeldByOther()) {
+  resumeHost(hostSession);
+} else if (guestSession && !hostSession) {
+  joinRoom(guestSession.code);
+}
+
+// ---------- меню ----------
+const menu = initMenu();
 
 // ---------- поворот камеры правой кнопкой ----------
 let dragging = false;
@@ -1019,7 +1147,9 @@ window.__cc = {
   rival,
   setSide,
   THREE,
+  menu,
   getRoom: () => (room ? { ...room } : null),
+  getSession: () => readSession(SESSION_HOST) || readSession(SESSION_GUEST),
   screenPos(x, z) {
     const v = new THREE.Vector3(x, 0, z).project(camera);
     return {

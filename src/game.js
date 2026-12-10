@@ -885,6 +885,52 @@ export function createGame({ scene, camera, canvas, statusEl, judgeEl, movesEl }
     updateStatus();
   }
 
+  // ---------- восстановление партии после перезагрузки (хост) ----------
+  function restoreState(state) {
+    if (!state || !state.fen) {
+      newGame(playerSide);
+      return;
+    }
+
+    clearTimeout(botTimer);
+    clearTimeout(judgeTimer);
+    if (judgeEl) judgeEl.classList.remove('show');
+
+    chess.reset();
+    const hist = Array.isArray(state.hist) ? state.hist : [];
+    for (const san of hist) {
+      try {
+        if (!chess.move(san)) break;
+      } catch {
+        break;
+      }
+    }
+
+    // оценок ровно столько же, сколько доигранных ходов
+    const played = chess.history().length;
+    annotations = (state.ann || []).map((a) => (a && MARKS_BY_CLS[a.cls] ? MARKS_BY_CLS[a.cls] : null));
+    annotations = annotations.slice(0, played);
+    while (annotations.length < played) annotations.push(null);
+
+    lastFrom = state.last ? state.last[0] : null;
+    lastTo = state.last ? state.last[1] : null;
+    remoteHistory = null;
+    tweens.length = 0;
+    clearEffects();
+    busy = false;
+    thinking = false;
+    preScore = 0;
+    if (state.mode) roomMode = state.mode;
+
+    clearSelection();
+    buildFromBoard();
+    renderMoves();
+    updateStatus();
+    preparePlayerEval();
+    emitState();
+    if (botSide && chess.turn() === botSide) scheduleBot();
+  }
+
   // ход, пришедший от гостя (вызывает хост)
   function applyRemoteMove(move) {
     if (netKind !== 'host') return false;
@@ -910,6 +956,7 @@ export function createGame({ scene, camera, canvas, statusEl, judgeEl, movesEl }
     setNet,
     setOnState,
     applyRemoteState,
+    restoreState,
     applyRemoteMove,
     buildState,
     emitState,

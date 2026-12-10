@@ -2,67 +2,210 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Chibi Chess — прототип</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1b1d22" />
+  <title>Chibi Chess</title>
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1d22; }
     canvas { display: block; touch-action: none; }
+
+    /* ---------- меню ---------- */
     #ui {
       position: fixed; top: 16px; left: 16px;
-      width: 240px; padding: 14px 16px;
-      max-height: calc(100vh - 32px); overflow-y: auto;
-      background: rgba(24, 26, 32, .82);
+      width: 252px;
+      max-height: calc(100vh - 32px);
+      display: flex; flex-direction: column;
+      background: rgba(24, 26, 32, var(--ui-alpha, .86));
       border: 1px solid rgba(255,255,255,.09);
       border-radius: 14px;
       color: #e8eaf0;
       font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
       backdrop-filter: blur(10px);
       user-select: none;
+      z-index: 20;
+      overflow: hidden;
     }
-    #ui h1 { margin: 0 0 10px; font-size: 14px; font-weight: 600; letter-spacing: .2px; }
-    .row { display: flex; align-items: center; justify-content: space-between; margin: 9px 0; }
+    #ui.pos-right { left: auto; right: 16px; }
+    #ui.pos-free { left: auto; right: auto; }
+
+    #uiBar {
+      display: flex; align-items: center; gap: 8px;
+      padding: 9px 10px 9px 12px;
+      min-height: 44px;
+      cursor: grab;
+      touch-action: none;
+      flex: 0 0 auto;
+    }
+    #uiBar:active { cursor: grabbing; }
+    #uiHandle {
+      width: 4px; height: 18px; border-radius: 2px;
+      background: rgba(255,255,255,.18);
+    }
+    #uiBar h1 { flex: 1 1 auto; margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .2px; }
+    #uiToggle {
+      width: 32px; height: 32px; margin: 0; padding: 0;
+      border-radius: 9px; font-size: 13px; line-height: 1;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(255,255,255,.09); color: #e8eaf0;
+      transition: transform .18s ease, background .15s ease;
+    }
+    #uiToggle:hover { background: rgba(255,255,255,.18); }
+    #ui.collapsed #uiToggle { transform: rotate(-90deg); }
+    #ui.collapsed #uiBody { display: none; }
+
+    #uiBody {
+      padding: 0 12px 12px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+    #uiBody::-webkit-scrollbar { width: 6px; }
+    #uiBody::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius: 3px; }
+
+    .sec { border-top: 1px solid rgba(255,255,255,.07); }
+    .sec:first-child { border-top: 0; }
+    .secHead {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 2px; margin: 0;
+      font-size: 10px; letter-spacing: .8px; text-transform: uppercase;
+      opacity: .55; cursor: pointer;
+    }
+    .secHead .chev { transition: transform .15s ease; font-size: 10px; }
+    .sec.collapsed .chev { transform: rotate(-90deg); }
+    .sec.collapsed .secBody { display: none; }
+    .secBody { padding-bottom: 4px; }
+
+    .row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin: 8px 0; min-height: 32px;
+    }
     .row label { opacity: .75; }
     input[type=color] {
-      width: 42px; height: 26px; padding: 0; border: 1px solid rgba(255,255,255,.15);
+      width: 42px; height: 28px; padding: 0; border: 1px solid rgba(255,255,255,.15);
       border-radius: 7px; background: none; cursor: pointer;
     }
-    input[type=range] { width: 110px; accent-color: #7aa2ff; }
+    input[type=range] { width: 108px; accent-color: var(--ui-acc, #7aa2ff); }
+    input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--ui-acc, #7aa2ff); cursor: pointer; }
     select {
-      padding: 4px 6px; border-radius: 7px; font: inherit; cursor: pointer;
+      flex: 0 0 auto; max-width: 142px;
+      padding: 5px 6px; border-radius: 7px; font: inherit; cursor: pointer;
       background: #262932; color: #e8eaf0; border: 1px solid rgba(255,255,255,.15);
     }
+    select:disabled { opacity: .45; cursor: default; }
     button {
-      width: 100%; margin-top: 10px; padding: 9px 12px;
+      width: 100%; margin-top: 8px; padding: 10px 12px;
       border: 0; border-radius: 9px; cursor: pointer;
-      background: #4a6cf7; color: #fff; font: inherit; font-weight: 600;
+      background: var(--ui-acc, #4a6cf7); color: #fff; font: inherit; font-weight: 600;
     }
-    button:hover { background: #5c7bff; }
-    #ui { transition: opacity .15s ease; }
-    #ui.hidden { display: none; }
-    #uiHide {
-      position: absolute; top: 8px; right: 10px;
-      width: 24px; height: 24px; margin: 0; padding: 0;
-      border-radius: 50%; font-size: 13px; line-height: 1;
-      background: rgba(255,255,255,.1); color: #e8eaf0;
-      display: flex; align-items: center; justify-content: center;
-    }
-    #uiHide:hover { background: rgba(255,255,255,.2); }
-    #uiShow {
-      position: fixed; top: 16px; left: 16px;
-      width: 40px; height: 40px; margin: 0; padding: 0;
-      border-radius: 11px; font-size: 16px; line-height: 1;
-      display: none; align-items: center; justify-content: center;
-      background: rgba(24, 26, 32, .85); color: #e8eaf0;
-      border: 1px solid rgba(255,255,255,.12);
-    }
-    @media (max-width: 640px) {
-      #ui { width: 200px; padding: 12px 14px; font-size: 12px; }
-      .row { margin: 7px 0; }
-      input[type=range] { width: 90px; }
-    }
+    button:hover { filter: brightness(1.12); }
+    button:disabled { opacity: .45; cursor: default; filter: none; }
+    .btnrow { display: flex; gap: 8px; }
+    .btnrow button { margin-top: 8px; }
 
-    /* джойстик: палка + кружок, без «кружка в кружке» */
+    #hint { margin-top: 10px; font-size: 11px; opacity: .45; }
+
+    #netInfo { margin-top: 4px; }
+    #netInfo:empty { display: none; }
+    #netInfo input {
+      width: 100%; margin: 4px 0 6px;
+      padding: 8px; border-radius: 7px; font-size: 11px;
+      border: 1px solid rgba(255, 255, 255, .16);
+      background: rgba(255, 255, 255, .07); color: #dfe6f2;
+    }
+    #roomCopy {
+      width: 100%; margin: 0; padding: 8px 10px; border-radius: 8px;
+      border: none; cursor: pointer; font: 600 12px "Segoe UI", system-ui, sans-serif;
+      background: var(--ui-acc, #4f7cff); color: #fff;
+    }
+    .netlabel { font-size: 11px; opacity: .5; }
+    .nethint { font-size: 11px; opacity: .7; padding: 2px 0; }
+    #netInfo.stale { opacity: .5; }
+    #netLeave { background: #3a3f4b; }
+
+    /* компактный режим */
+    #ui.compact { width: 218px; font-size: 12px; }
+    #ui.compact #uiBar { min-height: 38px; padding: 6px 10px; }
+    #ui.compact .row { margin: 5px 0; min-height: 28px; }
+    #ui.compact button { padding: 8px 10px; margin-top: 6px; }
+    #ui.compact #hint { display: none; }
+
+    /* ---------- статус и оценка хода ---------- */
+    #status {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+      padding: 8px 18px; border-radius: 10px;
+      background: rgba(24, 26, 32, .85);
+      border: 1px solid rgba(255, 255, 255, .12);
+      font: 600 15px/1.3 "Segoe UI", system-ui, sans-serif;
+      color: #ffd166; letter-spacing: .2px;
+      opacity: 0; pointer-events: none;
+      transition: opacity .18s ease;
+      z-index: 25;
+    }
+    #status.show { opacity: 1; }
+
+    #judge {
+      position: fixed; top: 62px; left: 50%; transform: translateX(-50%) translateY(-6px);
+      padding: 7px 16px; border-radius: 10px;
+      background: rgba(24, 26, 32, .9);
+      border: 1px solid rgba(255, 255, 255, .12);
+      font: 600 14px/1.3 "Segoe UI", system-ui, sans-serif;
+      color: #dfe6f2; white-space: nowrap;
+      opacity: 0; pointer-events: none;
+      transition: opacity .18s ease, transform .18s ease;
+      z-index: 25;
+    }
+    #judge.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #judge b { font-size: 16px; margin-right: 4px; }
+    #judge small { opacity: .5; margin-left: 8px; font-weight: 500; }
+    #judge.brilliant { color: #7ef7d3; border-color: rgba(126, 247, 211, .45); }
+    #judge.good { color: #9fe38a; border-color: rgba(159, 227, 138, .4); }
+    #judge.best { color: #9fe38a; }
+    #judge.ok { color: #d5dbe6; }
+    #judge.inaccuracy { color: #ffd166; border-color: rgba(255, 209, 102, .4); }
+    #judge.mistake { color: #ffa76b; border-color: rgba(255, 167, 107, .4); }
+    #judge.blunder { color: #ff7373; border-color: rgba(255, 115, 115, .45); }
+
+    /* ---------- список ходов ---------- */
+    #moves {
+      position: fixed; right: 18px; bottom: 18px;
+      width: 210px; max-height: 42vh;
+      display: flex; flex-direction: column;
+      background: rgba(20, 22, 28, .82);
+      border: 1px solid rgba(255, 255, 255, .1);
+      border-radius: 12px;
+      font: 13px/1.5 "Segoe UI", system-ui, sans-serif;
+      color: #e7ebf3;
+      overflow: hidden;
+      z-index: 5;
+    }
+    #moves.hidden { display: none; }
+    #movesHead {
+      padding: 8px 12px; cursor: pointer;
+      font-size: 11px; letter-spacing: .8px; text-transform: uppercase;
+      opacity: .5;
+      border-bottom: 1px solid rgba(255, 255, 255, .07);
+    }
+    #moves.collapsed #movesList, #moves.collapsed #movesLegend { display: none; }
+    #moves.collapsed #movesHead { border-bottom: 0; }
+    #movesList { padding: 6px 10px 8px; overflow-y: auto; }
+    #movesList::-webkit-scrollbar { width: 6px; }
+    #movesList::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius: 3px; }
+    #movesLegend {
+      padding: 5px 10px 7px; font-size: 10px; line-height: 1.4; opacity: .4;
+      border-top: 1px solid rgba(255, 255, 255, .07);
+    }
+    .mvline { display: flex; align-items: baseline; gap: 5px; padding: 1px 0; }
+    .mvline .num { width: 22px; opacity: .4; font-variant-numeric: tabular-nums; }
+    .mvline .san { min-width: 46px; font-weight: 600; }
+    .ann { font-weight: 700; font-size: 11px; }
+    .ann.brilliant { color: #7ef7d3; }
+    .ann.good { color: #9fe38a; }
+    .ann.inaccuracy { color: #ffd166; }
+    .ann.mistake { color: #ffa76b; }
+    .ann.blunder { color: #ff7373; }
+
+    /* ---------- джойстик ---------- */
     #joystick {
       position: fixed; left: 26px; bottom: 26px;
       width: 128px; height: 128px; border-radius: 50%;
@@ -87,100 +230,45 @@
       border: 2px solid rgba(255, 255, 255, .55);
       pointer-events: none;
     }
-    #hint { margin-top: 10px; font-size: 11px; opacity: .45; }
 
-    #netInfo { margin-top: 8px; }
-    #netInfo:empty { display: none; }
-    #netInfo input {
-      width: 100%; box-sizing: border-box; margin: 4px 0 6px;
-      padding: 6px 8px; border-radius: 7px; font-size: 11px;
-      border: 1px solid rgba(255, 255, 255, .16);
-      background: rgba(255, 255, 255, .07); color: #dfe6f2;
-    }
-    #roomCopy {
-      width: 100%; margin: 0 0 6px; padding: 7px 10px; border-radius: 8px;
-      border: none; cursor: pointer; font: 600 12px "Segoe UI", system-ui, sans-serif;
-      background: #4f7cff; color: #fff;
-    }
-    .netlabel { font-size: 11px; opacity: .5; }
-    .nethint { font-size: 11px; opacity: .7; padding: 2px 0; }
-    #netInfo.stale { opacity: .5; }
-    #netLeave { background: #3a3f4b; }
-
-    #status {
-      position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
-      padding: 8px 18px; border-radius: 10px;
-      background: rgba(24, 26, 32, .85);
-      border: 1px solid rgba(255, 255, 255, .12);
-      font: 600 15px/1.3 "Segoe UI", system-ui, sans-serif;
-      color: #ffd166; letter-spacing: .2px;
-      opacity: 0; pointer-events: none;
-      transition: opacity .18s ease;
-    }
-    #status.show { opacity: 1; }
-
-    #judge {
-      position: fixed; top: 62px; left: 50%; transform: translateX(-50%) translateY(-6px);
-      padding: 7px 16px; border-radius: 10px;
-      background: rgba(24, 26, 32, .9);
-      border: 1px solid rgba(255, 255, 255, .12);
-      font: 600 14px/1.3 "Segoe UI", system-ui, sans-serif;
-      color: #dfe6f2; white-space: nowrap;
-      opacity: 0; pointer-events: none;
-      transition: opacity .18s ease, transform .18s ease;
-    }
-    #judge.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-    #judge b { font-size: 16px; margin-right: 4px; }
-    #judge small { opacity: .5; margin-left: 8px; font-weight: 500; }
-    #judge.brilliant { color: #7ef7d3; border-color: rgba(126, 247, 211, .45); }
-    #judge.good { color: #9fe38a; border-color: rgba(159, 227, 138, .4); }
-    #judge.best { color: #9fe38a; }
-    #judge.ok { color: #d5dbe6; }
-    #judge.inaccuracy { color: #ffd166; border-color: rgba(255, 209, 102, .4); }
-    #judge.mistake { color: #ffa76b; border-color: rgba(255, 167, 107, .4); }
-    #judge.blunder { color: #ff7373; border-color: rgba(255, 115, 115, .45); }
-
-    #moves {
-      position: fixed; right: 18px; bottom: 18px;
-      width: 210px; max-height: 42vh;
-      display: flex; flex-direction: column;
-      background: rgba(20, 22, 28, .82);
-      border: 1px solid rgba(255, 255, 255, .1);
-      border-radius: 12px;
-      font: 13px/1.5 "Segoe UI", system-ui, sans-serif;
-      color: #e7ebf3;
-      overflow: hidden;
-      z-index: 5;
-    }
-    #movesHead {
-      padding: 7px 12px;
-      font-size: 11px; letter-spacing: .8px; text-transform: uppercase;
-      opacity: .45;
-      border-bottom: 1px solid rgba(255, 255, 255, .07);
-    }
-    #movesList { padding: 6px 10px 8px; overflow-y: auto; }
-    #movesList::-webkit-scrollbar { width: 6px; }
-    #movesList::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius: 3px; }
-    #movesLegend {
-      padding: 5px 10px 7px; font-size: 10px; line-height: 1.4; opacity: .4;
-      border-top: 1px solid rgba(255, 255, 255, .07);
-    }
-    .mvline { display: flex; align-items: baseline; gap: 5px; padding: 1px 0; }
-    .mvline .num { width: 22px; opacity: .4; font-variant-numeric: tabular-nums; }
-    .mvline .san { min-width: 46px; font-weight: 600; }
-    .ann { font-weight: 700; font-size: 11px; }
-    .ann.brilliant { color: #7ef7d3; }
-    .ann.good { color: #9fe38a; }
-    .ann.inaccuracy { color: #ffd166; }
-    .ann.mistake { color: #ffa76b; }
-    .ann.blunder { color: #ff7373; }
-
+    /* ---------- телефон: меню снизу ---------- */
     @media (max-width: 640px) {
-      #moves { width: 152px; max-height: 30vh; font-size: 12px; right: 10px; bottom: 10px; }
-      #movesHead { padding: 5px 9px; font-size: 10px; }
+      #ui, #ui.pos-right, #ui.pos-free {
+        top: auto; left: 0; right: 0; bottom: 0;
+        width: auto; max-height: 66vh;
+        border-radius: 18px 18px 0 0;
+        border-left: 0; border-right: 0; border-bottom: 0;
+      }
+      #uiBar {
+        min-height: 54px; padding: 10px 14px;
+        cursor: default;
+      }
+      #uiHandle {
+        position: absolute; left: 50%; top: 6px;
+        width: 38px; height: 4px; margin-left: -19px;
+        background: rgba(255,255,255,.22);
+      }
+      #uiBar h1 { font-size: 14px; }
+      #uiToggle { width: 38px; height: 38px; }
+      #uiBody { padding: 0 14px calc(16px + env(safe-area-inset-bottom, 0px)); }
+      #ui.compact { width: auto; }
+      .row { min-height: 44px; margin: 6px 0; }
+      select { max-width: 150px; padding: 9px 8px; font-size: 14px; }
+      input[type=range] { width: 120px; height: 28px; }
+      button { padding: 13px 12px; font-size: 14px; }
+      #hint { font-size: 11px; }
+
+      #moves { width: 138px; max-height: 24vh; right: 10px; bottom: 68px; font-size: 12px; }
+      #movesHead { padding: 6px 10px; font-size: 10px; }
       #movesList { padding: 4px 8px 6px; }
       #movesLegend { display: none; }
       .mvline .san { min-width: 38px; }
+
+      #joystick { left: 16px; bottom: 78px; width: 112px; height: 112px; }
+      #jkStick { width: 46px; height: 46px; margin: -23px 0 0 -23px; }
+
+      #status { top: 10px; font-size: 14px; padding: 7px 14px; }
+      #judge { top: 50px; font-size: 13px; }
     }
   </style>
   <script type="importmap">
@@ -198,69 +286,125 @@
   <canvas id="c"></canvas>
 
   <div id="ui">
-    <button id="uiHide" title="Скрыть меню">✕</button>
-    <h1>Чибик — прототип</h1>
-
-    <div class="row">
-      <label>Цвет тела</label>
-      <input type="color" id="body" value="#e8e8e8" />
-    </div>
-    <div class="row">
-      <label>Цвет обводки</label>
-      <input type="color" id="outline" value="#2a2a2e" />
-    </div>
-    <div class="row">
-      <label>Толщина</label>
-      <input type="range" id="thick" min="0" max="0.12" step="0.005" value="0.03" />
-    </div>
-    <div class="row">
-      <label>Играть за</label>
-      <select id="side">
-        <option value="w">Белые</option>
-        <option value="b">Чёрные</option>
-      </select>
-    </div>
-    <div class="row">
-      <label>Соперник</label>
-      <select id="level">
-        <option value="easy">Легко</option>
-        <option value="normal" selected>Обычно</option>
-        <option value="hard">Сложно</option>
-      </select>
-    </div>
-    <div class="row">
-      <label>Головной убор</label>
-      <select id="hat">
-        <option value="crown">Корона</option>
-        <option value="beanie">Шапка с помпоном</option>
-        <option value="pan">Сковородка</option>
-        <option value="none">Ничего</option>
-      </select>
+    <div id="uiBar">
+      <span id="uiHandle" aria-hidden="true"></span>
+      <h1>Чибик</h1>
+      <button id="uiToggle" title="Свернуть / развернуть">▾</button>
     </div>
 
-    <button id="cam">Камера: свободная</button>
-    <button id="intro">Приветствие</button>
-    <button id="wave">Помахать рукой</button>
-    <button id="reset">Новая партия</button>
+    <div id="uiBody">
+      <section class="sec" data-sec="look">
+        <div class="secHead">Внешность <span class="chev">▾</span></div>
+        <div class="secBody">
+          <div class="row">
+            <label>Цвет тела</label>
+            <input type="color" id="body" value="#e8e8e8" />
+          </div>
+          <div class="row">
+            <label>Цвет обводки</label>
+            <input type="color" id="outline" value="#2a2a2e" />
+          </div>
+          <div class="row">
+            <label>Толщина</label>
+            <input type="range" id="thick" min="0" max="0.12" step="0.005" value="0.03" />
+          </div>
+          <div class="row">
+            <label>Головной убор</label>
+            <select id="hat">
+              <option value="crown">Корона</option>
+              <option value="beanie">Шапка с помпоном</option>
+              <option value="pan">Сковородка</option>
+              <option value="none">Ничего</option>
+            </select>
+          </div>
+        </div>
+      </section>
 
-    <div class="row">
-      <label>Сеть</label>
-      <select id="netMode">
-        <option value="pvp">С другом</option>
-        <option value="bot">С ботом</option>
-      </select>
+      <section class="sec" data-sec="game">
+        <div class="secHead">Партия <span class="chev">▾</span></div>
+        <div class="secBody">
+          <div class="row">
+            <label>Играть за</label>
+            <select id="side">
+              <option value="w">Белые</option>
+              <option value="b">Чёрные</option>
+            </select>
+          </div>
+          <div class="row">
+            <label>Соперник</label>
+            <select id="level">
+              <option value="easy">Легко</option>
+              <option value="normal" selected>Обычно</option>
+              <option value="hard">Сложно</option>
+            </select>
+          </div>
+          <button id="reset">Новая партия</button>
+          <div class="btnrow">
+            <button id="cam">Камера</button>
+            <button id="wave">Помахать</button>
+          </div>
+          <button id="intro">Приветствие</button>
+        </div>
+      </section>
+
+      <section class="sec" data-sec="net">
+        <div class="secHead">Игра по сети <span class="chev">▾</span></div>
+        <div class="secBody">
+          <div class="row">
+            <label>Режим</label>
+            <select id="netMode">
+              <option value="pvp">С другом</option>
+              <option value="bot">С ботом</option>
+            </select>
+          </div>
+          <button id="netCreate">Создать комнату</button>
+          <div id="netInfo"></div>
+          <button id="netLeave" hidden>Выйти из комнаты</button>
+        </div>
+      </section>
+
+      <section class="sec" data-sec="tune">
+        <div class="secHead">Меню <span class="chev">▾</span></div>
+        <div class="secBody">
+          <div class="row">
+            <label>Размер</label>
+            <select id="uiSize">
+              <option value="normal">Обычный</option>
+              <option value="compact">Компактный</option>
+            </select>
+          </div>
+          <div class="row">
+            <label>Положение</label>
+            <select id="uiPos">
+              <option value="left">Слева</option>
+              <option value="right">Справа</option>
+              <option value="free">Свободно</option>
+            </select>
+          </div>
+          <div class="row">
+            <label>Прозрачность</label>
+            <input type="range" id="uiAlpha" min="55" max="100" step="5" value="86" />
+          </div>
+          <div class="row">
+            <label>Акцент</label>
+            <input type="color" id="uiAccent" value="#4a6cf7" />
+          </div>
+          <div class="row">
+            <label>Список ходов</label>
+            <input type="checkbox" id="uiMoves" checked />
+          </div>
+          <div class="row">
+            <label>Подсказка</label>
+            <input type="checkbox" id="uiHint" checked />
+          </div>
+        </div>
+      </section>
+
+      <div id="hint">WASD — двигаться, Q/E — вниз/вверх, Shift — быстрее.<br />ПКМ — смотреть, колесо — вперёд/назад.<br />C — камера: свободная → фикс → сверху.<br />Телефон: 1 палец — обзор, 2 — зум и сдвиг.<br />Клик/тап: фигура → клетка — ход.</div>
     </div>
-    <button id="netCreate">Создать комнату</button>
-    <div id="netInfo"></div>
-    <button id="netLeave" hidden>Выйти из комнаты</button>
-
-    <div id="hint">WASD — двигаться, Q/E — вниз/вверх, Shift — быстрее.<br />ПКМ — смотреть, колесо — вперёд/назад.<br />C — камера: свободная → фикс → сверху.<br />Телефон: 1 палец — обзор, 2 — зум и сдвиг.<br />Клик/тап: фигура → клетка — ход. Играешь только своей стороной, соперник отвечает сам.</div>
   </div>
 
-  <button id="uiShow" title="Меню">☰</button>
-
   <div id="status"></div>
-
   <div id="judge"></div>
 
   <div id="moves">
