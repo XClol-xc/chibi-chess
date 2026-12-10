@@ -909,7 +909,25 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   if (e.button === 2) dragging = false;
 });
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// правой кнопкой крутим камеру всюду, кроме текстовых полей:
+// иначе на кнопках меню вылезает системное меню, страница теряет фокус
+// и клавиша полёта остаётся «зажатой»
+document.addEventListener('contextmenu', (e) => {
+  const t = e.target;
+  const isTextField =
+    t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'color' && t.type !== 'range' && t.type !== 'checkbox'));
+  if (isTextField) return;
+  e.preventDefault();
+});
+
+// страховка от залипших клавиш и зажатой кнопки мыши
+window.addEventListener('pointerup', () => {
+  dragging = false;
+});
+canvas.addEventListener('lostpointercapture', () => {
+  dragging = false;
+});
 
 // ---------- тач: 1 палец — обзор, 2 — зум и сдвиг ----------
 const touches = new Map();
@@ -1089,6 +1107,22 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.delete('Shift');
+});
+
+// если окно потеряло фокус (контекстное меню, Alt+Tab, звонок) —
+// отпускаем всё, иначе камера улетает в одну сторону бесконечно
+function releaseControls() {
+  keys.clear();
+  dragging = false;
+  joyVecX = 0;
+  joyVecY = 0;
+  joyPointer = null;
+  if (typeof setJoyVisual === 'function') setJoyVisual(0, 0);
+}
+window.addEventListener('blur', releaseControls);
+window.addEventListener('pagehide', releaseControls);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseControls();
 });
 
 // колесо — вперёд/назад по взгляду
