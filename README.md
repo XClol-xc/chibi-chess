@@ -33,3 +33,7 @@ python serve.py 8081
 ## Деплой
 
 Статика без сборки, поэтому годится любой хостинг статики — GitHub Pages, Cloudflare Pages.
+
+## Лицензия
+
+[MIT](LICENSE)
